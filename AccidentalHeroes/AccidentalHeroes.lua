@@ -533,7 +533,9 @@ local function raiseHero(saved, player, candidate, turn, kind)
   local unit = candidate.unit
   local monster = coe5.get("unitMonster", unit)
   local x, y = coe5.get("unitX", unit), coe5.get("unitY", unit)
-  local commander = Calls.promote(unit, monster)
+  local joinLeader = coe5.setting("heroes_join_commander") ~= false
+    and coe5.get("playerController", player) == coe5.controller.human
+  local commander = Calls.promote(unit, monster, joinLeader)
   if not commander then
     coe5.log(string.format("heroes_promote_refused player=%d unit=%d monster=%d turn=%d", player, unit, monster, turn))
     return false
@@ -569,7 +571,6 @@ local function raiseHero(saved, player, candidate, turn, kind)
   saved.heroes[heroNumber] = hero
   markUnitAsHero(unit, heroNumber, hero.hpBoost)
   hero.slotsFreed = true
-  playerRecord.hadHero = true
 
   local messagesSent = announceBorn(hero, playerRecord, {x = x, y = y, unit = unit})
   coe5.log(string.format("heroes_raised player=%d unit=%d commander=%d hero=%d kind=%s trait=%s hp=%d kills=%d xp=%d turn=%d messages=%d afflictions=%s kinds=%s namedAfter=%s",
@@ -599,7 +600,7 @@ end
 local function unitMayRise(unit)
   local isAlive = (coe5.get("unitHp", unit) or 0) > 0
   if not isAlive then return false end
-  local hasEnoughExperience = (coe5.get("unitXp", unit) or 0) >= Rules.EXPERIENCE_TO_RISE
+  local hasEnoughExperience = (coe5.get("unitXp", unit) or 0) >= Rules.EXPERIENCE_FOR_FIRST_HERO
   local isOnTheMap = (coe5.get("unitX", unit) or -1) >= 0
   if not hasEnoughExperience or not isOnTheMap or coe5.get("unitStationary", unit) then return false end
 
@@ -737,9 +738,8 @@ local function proclaimLegend(heroNumber, hero)
 end
 
 -- Turn start
-local function promotionMayHappenNow(playerRecord, turn)
-  local schedule = playerRecord.schedule
-  if #schedule.owed > 0 or not playerRecord.hadHero then return true end
+local function promotionMayHappenNow(schedule, turn, livingHeroes)
+  if #schedule.owed > 0 or livingHeroes == 0 then return true end
   local thisMonth = Rules.turnInPeriod(schedule, turn)
   for _, scheduledMonth in ipairs(schedule.months) do
     if scheduledMonth == thisMonth then return true end
@@ -774,16 +774,16 @@ local function onPlayerTurnStart(player)
     coe5.log(string.format("heroes_schedule player=%d period=%d turns=%d months=%s final=%s heroes_a_year=%g", player, schedule.period,
       schedule.turns, table.concat(schedule.months, ","), tostring(schedule.final), yearsHeroes))
   end
-  if not promotionMayHappenNow(playerRecord, turn) then return end
+  if not promotionMayHappenNow(schedule, turn, #livingHeroes) then return end
 
   local candidates = candidatesOf(player)
-  local neverHadHero = not playerRecord.hadHero
-  local raised = Rules.settle(schedule, turn, candidates, #livingHeroes, neverHadHero, function(candidate, kind)
+  local raised, owedDiscountPercent = Rules.settle(schedule, turn, candidates, #livingHeroes, function(candidate, kind)
     return raiseHero(saved, player, candidate, turn, kind)
-  end)
+  end, Rules.owedDiscount(playerRecord))
+  playerRecord.owedDiscountPercent = owedDiscountPercent
   if #raised > 0 or #schedule.owed > 0 then
-    coe5.log(string.format("heroes_turn player=%d turn=%d raised=%d owed=%d candidates=%d", player, turn, #raised,
-      #schedule.owed, #candidates + #raised))
+    coe5.log(string.format("heroes_turn player=%d turn=%d raised=%d owed=%d owed_discount=%d candidates=%d", player, turn,
+      #raised, #schedule.owed, owedDiscountPercent, #candidates + #raised))
   end
 end
 

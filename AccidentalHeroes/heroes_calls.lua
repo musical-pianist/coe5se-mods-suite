@@ -13,10 +13,10 @@ local function coe5Call(name)
   return call
 end
 
-function C.promote(unit, monster)
+function C.promote(unit, monster, joinLeader)
   local promoteUnit = coe5Call("promoteUnit")
   if not promoteUnit then return nil end
-  local commander = promoteUnit(unit, monster, true)
+  local commander = promoteUnit(unit, monster, true, joinLeader)
   local gameRefused = type(commander) ~= "number" or commander < 0
   if gameRefused then return nil end
   return commander

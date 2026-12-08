@@ -4,13 +4,17 @@ local R = {}
 
 R.TURNS_IN_A_YEAR = 12
 R.EXPERIENCE_TO_RISE = 20
+R.EXPERIENCE_FOR_FIRST_HERO = 10
 R.EXPERIENCE_TO_BECOME_LEGEND = 200
 R.LIVING_LEGENDS_MOST = 10
 R.EXPERIENCE_LEVELS = {{xp = 20, hp = 1}, {xp = 60, hp = 1}, {xp = 120, hp = 1}, {xp = 200, hp = 2}}
 R.LEGEND = {hitPointPercent = 25, hitPointsUpTo = 40, armorUpTo = 3, armor = {0, 1}, moraleBelow = 9, morale = 1, mrUpTo = 13, mr = {0, 2}}
 R.LEGEND_TIERS = {rare = 40, legendary = 10}
-R.KILLS_NEEDED_ABOVE_LIVING_HEROES = 2
-R.MOST_KILLS_NEEDED = 8
+R.KILLS_NEEDED_BY_LIVING_HEROES = {2, 2, 3, 3, 4, 4, 5, 6, 7, 8}
+R.KILLS_NEEDED_AT_LEAST = 1
+R.OWED_DISCOUNT_STEP_PERCENT = 10
+R.MOST_OWED_DISCOUNT_PERCENT = 50
+R.MOST_OWED = 4
 R.KILLS_FOR_A_MANY_KILLS_NAME = 10
 R.WOUND_OR_KILLS_NAME_PERCENT = 50
 R.KIND_NAME_PERCENT = 10
@@ -182,9 +186,20 @@ function R.isHeldBack(moveFlags, leader)
   return leader ~= nil and (leader.wanders or hasAnyBit(leader.moveFlags, R.HOLDING_LEADER_BITS))
 end
 
-function R.bar(livingHeroes, monthsOwed)
-  local killsNeeded = math.min(R.MOST_KILLS_NEEDED, livingHeroes + R.KILLS_NEEDED_ABOVE_LIVING_HEROES)
-  return math.max(0, killsNeeded - monthsOwed)
+function R.bar(livingHeroes, discountPercent)
+  local byLiving = R.KILLS_NEEDED_BY_LIVING_HEROES
+  local killsNeeded = byLiving[math.min(math.max(livingHeroes, 1), #byLiving)]
+  local afterDiscount = (killsNeeded * (100 - (discountPercent or 0)) + 99) // 100
+  return math.max(R.KILLS_NEEDED_AT_LEAST, afterDiscount)
+end
+
+function R.owedDiscount(playerRecord)
+  return playerRecord.owedDiscountPercent or 0
+end
+
+function R.nextOwedDiscount(discountPercent, heroesRaised, stillOwed)
+  if heroesRaised > 0 or stillOwed == 0 then return 0 end
+  return math.min(R.MOST_OWED_DISCOUNT_PERCENT, discountPercent + R.OWED_DISCOUNT_STEP_PERCENT)
 end
 
 function R.before(a, b)
@@ -193,21 +208,22 @@ function R.before(a, b)
   return a.unit < b.unit
 end
 
-function R.pickBest(candidates, killsNeeded)
+function R.pickBest(candidates, killsNeeded, xpNeeded)
   local best, place
+  xpNeeded = xpNeeded or R.EXPERIENCE_TO_RISE
   for i, candidate in ipairs(candidates) do
-    if candidate.kills >= killsNeeded and (not best or R.before(candidate, best)) then
+    if candidate.kills >= killsNeeded and candidate.xp >= xpNeeded and (not best or R.before(candidate, best)) then
       best, place = candidate, i
     end
   end
   return best, place
 end
 
-function R.settle(schedule, turn, candidates, livingHeroes, neverHadHero, raise)
+function R.settle(schedule, turn, candidates, livingHeroes, raise, owedDiscountPercent)
   local raised = {}
 
-  local function promoteBest(killsNeeded, kind)
-    local best, place = R.pickBest(candidates, killsNeeded)
+  local function promoteBest(killsNeeded, kind, xpNeeded)
+    local best, place = R.pickBest(candidates, killsNeeded, xpNeeded)
     if not best then return nil end
     if not raise(best, kind) then return false end
     table.remove(candidates, place)
@@ -216,31 +232,23 @@ function R.settle(schedule, turn, candidates, livingHeroes, neverHadHero, raise)
     return true
   end
 
-  if neverHadHero and #candidates > 0 then
-    local promoted = promoteBest(0, "first")
-    if promoted == false then return raised end
-    if promoted then R.dropForFirstHero(schedule) end
+  local promotedFirst = nil
+  if livingHeroes == 0 and #candidates > 0 then
+    promotedFirst = promoteBest(0, "first", R.EXPERIENCE_FOR_FIRST_HERO)
+    if promotedFirst then R.dropForFirstHero(schedule) end
   end
 
-  local dueNow = R.takeDue(schedule, turn)
-  local owed = schedule.owed
-  if #owed > 0 then
-    local monthsOwed = turn - owed[1]
-    local promoted = promoteBest(R.bar(livingHeroes, monthsOwed), "owed")
-    if promoted == false then
-      for _ = 1, dueNow do owed[#owed + 1] = turn end
-      return raised
-    end
-    if promoted then table.remove(owed, 1) end
+  local queue = schedule.owed
+  for _ = 1, R.takeDue(schedule, turn) do queue[#queue + 1] = turn end
+  while #queue > 0 and promotedFirst ~= false do
+    local isOwed = queue[1] < turn
+    local discount = isOwed and (owedDiscountPercent or 0) or 0
+    local promoted = promoteBest(R.bar(livingHeroes, discount), isOwed and "owed" or "due")
+    if not promoted then break end
+    table.remove(queue, 1)
   end
-
-  local gameRefused = false
-  for _ = 1, dueNow do
-    local promoted = not gameRefused and promoteBest(R.bar(livingHeroes, 0), "due")
-    if promoted == false then gameRefused = true end
-    if not promoted then owed[#owed + 1] = turn end
-  end
-  return raised
+  for i = #queue, R.MOST_OWED + 1, -1 do queue[i] = nil end
+  return raised, R.nextOwedDiscount(owedDiscountPercent or 0, #raised, #queue)
 end
 
 -- Base boost
