@@ -1,4 +1,11 @@
 # Jazzy Restart's kind of mod. CoE5SE reads this file right after JazzyRestart.c5m.
 
-# Single player only: the script stays off in network games, and no other player needs the mod.
+# Single player and hotseat: the script stays off in network games, and no other player needs the mod.
 nomultiplayer
+
+# JazzyRestart.lua reads it with coe5.setting and follows it live.
+newsetting hotseat_restart
+onoff
+default 1
+label "Restart in hotseat"
+tip "Shows Restart in the Game Menu during hotseat games. Clicking it restarts the game for everyone. Turn off to limit Restart to single player."
