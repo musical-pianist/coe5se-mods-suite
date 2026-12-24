@@ -336,6 +336,15 @@ function R.heroMostHitPoints(hero, xp)
   return atRise - R.experienceHitPoints(hero.bornXp) + R.experienceHitPoints(xp) + (hero.hpBoost or 0)
 end
 
+function R.readWithBoostsOnce(unitsSeenAtSite, site, unit, read, addBoosts)
+  unitsSeenAtSite[site] = {}
+  local value = read(unit) or 0
+  local readTookBoosts = unitsSeenAtSite[site][unit]
+  unitsSeenAtSite[site] = nil
+  if readTookBoosts then return value end
+  return addBoosts(site, unit, value) or value
+end
+
 function R.legendBoost(stats, random)
   local rule = R.LEGEND
   local hitPoints = 0

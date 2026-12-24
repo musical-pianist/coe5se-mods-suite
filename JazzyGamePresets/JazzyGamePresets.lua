@@ -13,7 +13,7 @@
 --
 -- In a game, "Extended Game Settings" in the Game Menu changes the setup options the game reads
 -- during play: battle reports, score graphs, common cause, and each AI player's difficulty. The
--- game's own save file keeps all four, so a change stays after saving and loading.
+-- game's save file keeps all four, so a change stays after saving and loading.
 --
 -- Note 2: This file is a Lua script. CoE5SE runs it; the mod has no DLL. CoE5SE reads the file once
 -- per game launch, on the first main menu frame, and runs the lines that sit outside any function
@@ -26,7 +26,7 @@
 -- for your code editor (Note 17).
 --
 -- Note 4: What happens, in order, and which part of this file runs at each step:
---   1. The player clicks Start New Game. Before Random Map Settings the script shows its own "Load a
+--   1. The player clicks Start New Game. Before Random Map Settings the script shows its "Load a
 --      preset?" screen (Notes 61 to 75) and reads the chosen preset's file (Note 41).
 --   2. Random Map Settings opens with the preset's values already in place (Notes 76 to 91).
 --   3. Setup Participants opens with the preset's players (Notes 52 and 92). Its "Save as preset"
@@ -34,14 +34,17 @@
 --      classes" row opens the classes checklist (Notes 139 to 152), its "Random events" row the events
 --      checklist (Notes 153 to 160).
 --   4. At "Creating World", each AI player left on Random gets a class from the checked ones, by
---      the game's own rules where one fits, never an unchecked one (Notes 147, 148, and 152), and
+--      the game's rules where one fits, never an unchecked one (Notes 147, 148, and 152), and
 --      the unticked events are switched off for the whole game (Note 159).
 --   5. During play, "Extended Game Settings" in the Game Menu opens a screen of the four options
 --      above (Notes 121 to 136).
 --   On every frame of the setup screens, the script also writes what changed to coe5mod.log while
 --   CoE5SE's "Enable copious logs" setting is on (Notes 102 to 110).
 
--- Note 5: `local` makes a name that only this file can see. Each mod's script runs on its own, so
+-- These calls keep the names older CoE5SE versions know too; the ones coe5_calls.lua teaches came with CoE5SE 3.13.
+---@diagnostic disable: deprecated
+
+-- Note 5: `local` makes a name that only this file can see. Each mod's script runs by itself, so
 -- another mod's script can't read or change these. Writing a name in CAPITALS is a common habit for
 -- a value that never changes after this line; to Lua it is a name like any other.
 local LAST_GAME = "last_game"      -- Note 6: the preset every Ok on Setup Participants rewrites
@@ -194,7 +197,7 @@ end
 -- that asks for one, so HAS_COLORS below is true only when CoE5SE knows them. pcall(f, ...) runs f
 -- and returns false, instead of stopping the script, when f fails. Under an older CoE5SE, presets
 -- keep everything but the colors.
-local HAS_COLORS = pcall(coe5.get, "slotColorRed", 0)
+local HAS_COLORS = pcall(coe5.get, "playerColorRed", 0)
 ---@return Preset
 local function capturePreset()
   local flags = coe5.get("startFlags")
@@ -217,8 +220,8 @@ local function capturePreset()
     startPositions = (flags & 0x10) ~= 0 and 2 or (flags & 0x8) ~= 0 and 1 or 0,
     wilder = coe5.get("wilder") == 2 and 1 or 0,   -- Note 32: the game's value 2 is stored as 1 (on), anything else as 0
     mapSize = mapSizeChoice,
-    mapWidth = coe5.get("mapW"),
-    mapHeight = coe5.get("mapH"),
+    mapWidth = coe5.get("mapWidth"),
+    mapHeight = coe5.get("mapHeight"),
     north = coe5.get("northPart"),
     south = coe5.get("southPart"),
     -- Note 33: This value is nil outside a wrap of a setup site, and `or 0` turns a nil into 0 before
@@ -241,12 +244,12 @@ local function capturePreset()
   -- they sat in. Each player's color goes with the player, so it moves to the slot the player
   -- lands in when the preset loads.
   for i = 0, MAX_SLOTS - 1 do
-    local controller = coe5.get("slotController", i)
+    local controller = coe5.get("playerController", i)
     if controller == coe5.controller.human or controller == coe5.controller.ai then
-      local s = {controller = controller, cls = coe5.get("slotClass", i),
-                 ai = coe5.get("slotAi", i), team = coe5.get("slotTeam", i)}
+      local s = {controller = controller, cls = coe5.get("playerClass", i),
+                 ai = coe5.get("playerAi", i), team = coe5.get("playerTeam", i)}
       if HAS_COLORS then
-        s.red, s.green, s.blue = coe5.get("slotColorRed", i), coe5.get("slotColorGreen", i), coe5.get("slotColorBlue", i)
+        s.red, s.green, s.blue = coe5.get("playerColorRed", i), coe5.get("playerColorGreen", i), coe5.get("playerColorBlue", i)
       end
       p.slots[#p.slots + 1] = s
     end
@@ -409,29 +412,29 @@ local function applySlots()
   if not p then return false end
   -- Note 53: Game slots count from 0 and Lua lists from 1, so slot i takes the list's item i + 1.
   -- `if s then` passes when there is such an item: in Lua only nil and false count as "no". A color
-  -- written here stays: each new game's setup puts every slot on the game's own colors before this
+  -- written here stays: each new game's setup puts every slot on the game's colors before this
   -- runs, and after it only the player changes one (the color square, or key r). A player the
   -- preset has no color for keeps the game's. `colored` counts the colors written, for the log line.
   local colored = 0
   for i = 0, MAX_SLOTS - 1 do
     local s = p.slots[i + 1]
     if s then
-      coe5.set("slotController", i, s.controller)
-      coe5.set("slotClass", i, s.cls)
-      coe5.set("slotAi", i, s.ai)
-      coe5.set("slotTeam", i, s.team)
+      coe5.set("playerController", i, s.controller)
+      coe5.set("playerClass", i, s.cls)
+      coe5.set("playerAi", i, s.ai)
+      coe5.set("playerTeam", i, s.team)
       if s.red and HAS_COLORS then
-        coe5.set("slotColorRed", i, s.red)
-        coe5.set("slotColorGreen", i, s.green)
-        coe5.set("slotColorBlue", i, s.blue)
+        coe5.set("playerColorRed", i, s.red)
+        coe5.set("playerColorGreen", i, s.green)
+        coe5.set("playerColorBlue", i, s.blue)
         colored = colored + 1
       end
     else
       -- Note 54: The preset has fewer players than this slot, so a default player still sitting in it
       -- is removed.
-      local controller = coe5.get("slotController", i)
+      local controller = coe5.get("playerController", i)
       if controller == coe5.controller.human or controller == coe5.controller.ai then
-        coe5.set("slotController", i, coe5.controller.removed)   -- Note 55: as the screen's delete button does
+        coe5.set("playerController", i, coe5.controller.removed)   -- Note 55: as the screen's delete button does
       end
     end
   end
@@ -494,7 +497,7 @@ local function promptPreset()
     coe5.ui.screenBegin("New Game Preset")
     coe5.ui.sectionBegin("Start New Game")
     -- Note 68: Lines in a row sit side by side, and coe5.ui.columnX moves the next one along. A row with
-    -- id 0 has no click of its own, so each line keeps its own id. A CoE5SE too old for rows, which has
+    -- id 0 has no click, so each line keeps its id. A CoE5SE too old for rows, which has
     -- no coe5.ui.rowBegin or refuses it, draws the two lines one under the other, and they work the same.
     if coe5.ui.rowBegin then coe5.ui.rowBegin(0, START_ROW_WIDTH) end
     coe5.ui.columnX(START_ROW_LEFT)
@@ -568,9 +571,9 @@ end
 -- as vanilla.
 --
 -- Note 77: coe5.wrap(<site name>, function ... end) runs code at a step of the game. A site is a call
--- in the game's own code; coe5.lua lists every site and what it is for. The function you pass runs
+-- in the game's code; coe5.lua lists every site and what it is for. The function you pass runs
 -- each time the game makes that call, and it gets `next` first, then the call's inputs. Calling
--- next(...) lets the game's own step go ahead: code before it runs before the step, code after it
+-- next(...) lets the game's step go ahead: code before it runs before the step, code after it
 -- runs once the step is done, and `return` hands the game the result. coe5.wrap returns true when the
 -- wrap is in place and false when this platform doesn't have the site; mapScreenWrapped keeps that
 -- for the last log line (Note 138). NEW_WORLD_MAP_SCREEN is the whole Random Map Settings screen,
@@ -579,22 +582,22 @@ local mapScreenWrapped = coe5.wrap("NEW_WORLD_MAP_SCREEN", function(next)
   -- Note 78: Another mod (Restart) is running this setup itself, so there is no prompt and no preset.
   if coe5.setupAutomated() then return next() end
   societyChoice = nil
-  randomOff = {}   -- a new setup starts with every class rolled; a preset brings its own (Note 140)
+  randomOff = {}   -- a new setup starts with every class rolled; a preset brings its (Note 140)
   eventsOff = {}   -- and with every event on (Note 154)
   -- Note 79: Vanilla starts on Medium, or on the exact command-line size when one was given. The
   -- `a and x or y` choice (Note 31) works with -1 because -1 is a value: only nil and false count as
   -- "no" in Lua. `coe5.get(...) or 0` stands in 0 when coe5.get gives nil, which it does for a value
   -- this game build can't read yet; comparing nil with a number is an error.
-  mapSizeChoice = ((coe5.get("cliMapW") or 0) > 0 or (coe5.get("cliMapH") or 0) > 0) and -1 or 1
-  -- Note 80: Cancel goes back to the main menu, like the map screen's Cancel. Lua stops an `and` at
-  -- the first test that fails, so in a network game's setup ("setupNetwork" true) promptPreset never
-  -- runs, and no prompt shows. Returning 0 tells the game Cancel was clicked.
-  if not coe5.get("setupNetwork") and not promptPreset() then return 0 end
+  mapSizeChoice = ((coe5.get("launchMapWidth") or 0) > 0 or (coe5.get("launchMapHeight") or 0) > 0) and -1 or 1
+  -- Note 80: Cancel goes back to the main menu, like the map screen's Cancel. Returning 0 tells the
+  -- game Cancel was clicked. Nothing here asks whether this is a network game: the word nomultiplayer
+  -- in JazzyGamePresets.c5se keeps the whole script out of those.
+  if not promptPreset() then return 0 end
   local p = armedPreset
   if not p then return next() end   -- Note 81: no preset picked, so the screen runs as usual
 
   -- Note 82: Keeps the four values the preset borrows, so they can go back after the screen (Note 88).
-  local savedW, savedH = coe5.get("cliMapW"), coe5.get("cliMapH")
+  local savedW, savedH = coe5.get("launchMapWidth"), coe5.get("launchMapHeight")
   local savedStart, savedWilder = coe5.get("startDefault"), coe5.get("wilderDefault")
   coe5.set("society", p.society)
   coe5.set("commonCause", p.commonCause)
@@ -609,8 +612,8 @@ local mapScreenWrapped = coe5.wrap("NEW_WORLD_MAP_SCREEN", function(next)
   else
     -- Note 85: Any other size (-1) opens the screen on exactly the saved width and height, as the
     -- command line's --mapw and --maph do.
-    coe5.set("cliMapW", p.mapWidth)
-    coe5.set("cliMapH", p.mapHeight)
+    coe5.set("launchMapWidth", p.mapWidth)
+    coe5.set("launchMapHeight", p.mapHeight)
     mapSizeChoice = -1
   end
   coe5.set("northPart", p.north)
@@ -627,8 +630,8 @@ local mapScreenWrapped = coe5.wrap("NEW_WORLD_MAP_SCREEN", function(next)
 
   -- Note 88: The borrowed values go back (Note 82). pendingMapClick is cleared too, in case the
   -- screen never got to use it.
-  coe5.set("cliMapW", savedW)
-  coe5.set("cliMapH", savedH)
+  coe5.set("launchMapWidth", savedW)
+  coe5.set("launchMapHeight", savedH)
   coe5.set("startDefault", savedStart)
   coe5.set("wilderDefault", savedWilder)
   pendingMapClick = nil
@@ -660,16 +663,31 @@ local saveLineWrapped = coe5.wrap("PARTICIPANTS_BUTTON_ROW", function(next, styl
   return result
 end)
 
--- Note 94: Replaces every character but letters, digits, spaces, and - _ ( ) with _, and trims spaces
--- at both ends, so the name is always a valid file name.
+-- Note 94: Replaces every character but letters of any alphabet, digits, spaces, and - _ ( ) with _,
+-- and trims spaces at both ends, so the name is always a valid file name.
 --
 -- Note 95: In a Lua pattern, [...] matches any one character listed inside, and a ^ right after the [
 -- turns it around: any character NOT listed. a-z means every letter from a to z, and %- is a plain
 -- dash (the % stops - from meaning something else in a pattern). gsub replaces each match with _.
 -- Then match("^ *(.-) *$") hands back the text between any spaces at the start (^ *) and at the end
 -- ( *$); .- is the shortest run of any characters that fits.
+--
+-- Note 95b: Text is UTF-8: a plain English letter is one byte below 128 (\x80), and any other letter is
+-- two to four bytes from \x80 up, which the pattern leaves alone. The name box counts bytes, so it can
+-- cut the last letter in half; utf8.len then gives nil and the place of the first broken byte, and the
+-- name ends before it.
+--
+-- Note 95c: Windows keeps a few names for devices (CON, COM1, LPT¹ ...) in capitals or not, and has no
+-- file by such a name, so one gets a _ at its end. \xC2 with \xB9, \xB2, or \xB3 is ¹, ², or ³.
+local WINDOWS_DEVICES = {con = true, prn = true, aux = true, nul = true}
 local function sanitizePresetName(name)
-  return (name:gsub("[^a-zA-Z0-9 _()%-]", "_"):match("^ *(.-) *$"))
+  local length, broken = utf8.len(name)
+  if not length then name = name:sub(1, broken - 1) end
+  name = name:gsub("[^a-zA-Z0-9 _()\x80-\xFF%-]", "_"):match("^ *(.-) *$")
+  local lower = name:lower()
+  local port = lower:match("^com(.+)$") or lower:match("^lpt(.+)$") or ""
+  if WINDOWS_DEVICES[lower] or port:match("^[1-9]$") or port:match("^\xC2[\xB9\xB2\xB3]$") then name = name .. "_" end
+  return name
 end
 
 -- Note 96: Asks for a name in the game's name box and saves the current setup under it, when the save
@@ -689,7 +707,7 @@ local function saveNamedPreset()
   local leader = coe5.findMonster(coe5.get("classLeader", cls))
   local sprite = leader and leader <= coe5.get("monsterLastIndex") and coe5.get("monsterSprite", leader) or 0
 
-  -- Note 99: coe5.ui.nameBox runs the game's own "Enter name" box until Ok or Cancel. 32 is the most
+  -- Note 99: coe5.ui.nameBox runs the game's "Enter name" box until Ok or Cancel. 32 is the most
   -- characters the player can type. It returns the typed text (Enter clicks Ok), or nil on Cancel or
   -- Esc.
   local typed = coe5.ui.nameBox("Save Preset", "Preset name", sprite, 32)
@@ -746,19 +764,19 @@ local function logSetupChanges(screen)
     "map=%dx%d north=%d south=%d loaded_map='%.60s' cli_map=%dx%d cli_society=%d " ..
     "start_default=%d wilder_default=%d subsoc=%d",
     coe5.get("society"), coe5.get("commonCause"), coe5.get("scoreGraphs"), coe5.get("startFlags") & 0xffff,
-    coe5.get("wilder"), coe5.get("battleReports"), coe5.get("mapW"), coe5.get("mapH"),
+    coe5.get("wilder"), coe5.get("battleReports"), coe5.get("mapWidth"), coe5.get("mapHeight"),
     coe5.get("northPart"), coe5.get("southPart"), coe5.get("loadedMapName"),
-    coe5.get("cliMapW"), coe5.get("cliMapH"), coe5.get("cliSociety"), coe5.get("startDefault"),
-    flag(coe5.get("wilderDefault")), flag(coe5.get("subSociety")))
+    coe5.get("launchMapWidth"), coe5.get("launchMapHeight"), coe5.get("launchSociety"), coe5.get("startDefault"),
+    flag(coe5.get("wilderDefault")), flag(coe5.get("launchAllowSubSociety")))
   if mapState ~= prevMapState then
     log("setup_map_state screen=%s %s", screen, mapState)
     prevMapState = mapState
   end
   -- Note 109: The same for each of the game's 32 player slots (0 to 31), one text per slot.
   for i = 0, 31 do
-    local controller, cls, ai = coe5.get("slotController", i), coe5.get("slotClass", i), coe5.get("slotAi", i)
+    local controller, cls, ai = coe5.get("playerController", i), coe5.get("playerClass", i), coe5.get("playerAi", i)
     local slot = string.format("controller=%d class=%d(%s) ai=%d(%s) team=%d name='%.24s'",
-      controller, cls, classNameForLog(cls), ai, aiLevelName(ai), coe5.get("slotTeam", i), coe5.get("slotName", i))
+      controller, cls, classNameForLog(cls), ai, aiLevelName(ai), coe5.get("playerTeam", i), coe5.get("playerName", i))
     -- Note 110: Log only the slots the screen shows (a human or an AI), plus any slot that just stopped
     -- being shown. prevSlotState[i] is nil for a slot never shown, so a slot once shown keeps being
     -- watched.
@@ -772,10 +790,10 @@ end
 
 -- Note 111: Runs one frame of a setup screen. `screen` is map_settings, participants, or
 -- participants_2 (the AI difficulty popup). The three wraps at the end of the file (Note 137) all
--- call this one function, each with its own screen name, and pass on its result.
+-- call this one function, each with its screen name, and pass on its result.
 local function setupWait(screen, next, block, mode)
   -- Note 112: setupWait isn't a wrap itself. Each wrap's function hands it the wrap's next as an
-  -- input, so calling next here still runs the game's own frame.
+  -- input, so calling next here still runs the game's frame.
   --
   -- Note 113: A fallback only: the NEW_WORLD_INIT_PARTICIPANTS wrap normally applies the slots before
   -- the first draw. Without that site (Note 92), this call is the one that puts the preset's
@@ -830,7 +848,7 @@ local SETUP_AI_BASE = 100          -- Note 122: the Extended Game Settings scree
 local LEVEL_CHOICE_BASE = 100      -- Note 123: the Difficulty Level screen's line for level n is LEVEL_CHOICE_BASE + n
 local SLOT_COUNT = 32              -- Note 124: the game's player slots, 0 to 31
 
--- Note 125: The on/off options, in the order Random Map Settings lists them, with the game's own help
+-- Note 125: The on/off options, in the order Random Map Settings lists them, with the game's help
 -- texts. SETUP_TOGGLES is a list of tables, one per option, each holding the same named values: the
 -- line's id, its name in the log, the game value it changes, its label, and its tooltip. Code below
 -- reads them as t.id, t.var, and so on.
@@ -848,7 +866,7 @@ local SETUP_TOGGLES = {
 -- so slot 0 is Player 1. Lua adds before it joins text, so the round brackets aren't needed, but
 -- they make the order plain.
 local function aiPlayerName(slot)
-  local name = coe5.get("slotName", slot)
+  local name = coe5.get("playerName", slot)
   if name == "" then return "Player " .. (slot + 1) end
   return name
 end
@@ -885,8 +903,8 @@ local function openGameSetup()
   -- level.
   local ais = {}
   for i = 0, SLOT_COUNT - 1 do
-    if coe5.get("slotController", i) == coe5.controller.ai then
-      ais[#ais + 1] = {slot = i, level = coe5.get("slotAi", i)}
+    if coe5.get("playerController", i) == coe5.controller.ai then
+      ais[#ais + 1] = {slot = i, level = coe5.get("playerAi", i)}
     end
   end
   log("game_setup_opened ai_players=%d", #ais)
@@ -927,8 +945,8 @@ local function openGameSetup()
         end
       end
       for _, a in ipairs(ais) do
-        if coe5.get("slotAi", a.slot) ~= a.level then
-          coe5.set("slotAi", a.slot, a.level)
+        if coe5.get("playerAi", a.slot) ~= a.level then
+          coe5.set("playerAi", a.slot, a.level)
           log("game_setup_changed option=ai_level slot=%d value=%d", a.slot, a.level)
         end
       end
@@ -971,7 +989,7 @@ local gameSetupAdded = coe5.addGameMenuLine{
 -- Note 137: Wraps the three setup screens' frame sites with setupWait (Note 111). The table's names
 -- are the site names and its values the screen names; `{MAP_SETTINGS_WAIT = "map_settings"}` is
 -- short for a name in quotes and square brackets. pairs visits every name and value in a table, in no
--- fixed order, which is fine because each wrap stands on its own. Each pass makes a new function that
+-- fixed order, which is fine because each wrap stands by itself. Each pass makes a new function that
 -- remembers that pass's `screen`. `waits` counts the wraps that went in: 3 of 3 on both builds
 -- (on Mac 1 of 3 under an older CoE5SE, which has MAP_SETTINGS_WAIT and PARTICIPANTS_DIFFICULTY_WAIT
 -- on Windows only). `waits = waits + 1` adds one (Lua has no shorter += form).
@@ -990,7 +1008,7 @@ log("setup_hooks_installed waits=%d of 3 map_screen=%d init_participants=%d save
 -- Note 139: "Unique random players" keeps two players from rolling the same class. This part adds a
 -- row under that box, "Random classes 27 of 31" (Note 160), that opens a checklist of the classes an AI
 -- player's Random can roll; at least one class always stays checked. At "Creating World" each AI
--- player still on Random gets one of the checked classes, by the same rules the game's own roll
+-- player still on Random gets one of the checked classes, by the same rules the game's roll
 -- uses where a checked class fits them (Note 148). An unchecked class never goes to an AI player:
 -- when "unique random players" has used up the checked classes, the next AI shares one. Human
 -- players on Random are rolled by the game as always, and a class picked for a slot by hand is
@@ -1031,7 +1049,7 @@ local function listedClasses()
   return list
 end
 
--- Note 147: Whether the game's own roll could give class c to slot `slot`, read from the class's
+-- Note 147: Whether the game's roll could give class c to slot `slot`, read from the class's
 -- abilities with coe5.get("classAbility", class, id), as the game reads them: aiClass above 0 means
 -- only an AI may roll it and below 0 only a human; aiLevelMin and aiLevelMax bound the AI's
 -- difficulty, 0 meaning no bound. With "unique random players" on, a class another human or AI
@@ -1040,15 +1058,15 @@ end
 -- difficulty bounds (Note 148).
 local function gameAllows(c, slot, unique, levels)
   if coe5.get("classAbility", c, coe5.classAbility.aiClass) < 0 or classForNoPlayer(c) then return false end
-  local level = coe5.get("slotAi", slot)
+  local level = coe5.get("playerAi", slot)
   local min = coe5.get("classAbility", c, coe5.classAbility.aiLevelMin)
   local max = coe5.get("classAbility", c, coe5.classAbility.aiLevelMax)
   if levels and ((min > 0 and level < min) or (max > 0 and level > max)) then return false end
   if unique then
     for i = 0, 31 do
-      local controller = coe5.get("slotController", i)
+      local controller = coe5.get("playerController", i)
       if i ~= slot and (controller == coe5.controller.human or controller == coe5.controller.ai)
-         and coe5.get("slotClass", i) == c then
+         and coe5.get("playerClass", i) == c then
         return false
       end
     end
@@ -1069,7 +1087,7 @@ end
 -- class with a randomSkip value that percent of the time. This does the same from the shorter
 -- list: math.random(n) gives a whole number from 1 to n, and math.random(0, 99) one from 0 to 99.
 -- The draws stop after 100 per candidate, so a list whose every class skips 100% of the time can't
--- loop forever (the game's own roll would); the last draw is taken then.
+-- loop forever (the game's roll would); the last draw is taken then.
 local TRIES = {{unique = true, levels = true}, {unique = false, levels = true}, {unique = false, levels = false}}
 local function pickClass(slot, unique, classes)
   for try, t in ipairs(TRIES) do
@@ -1200,10 +1218,10 @@ if HAS_CLASS_ABILITY then
       local classes = listedClasses()
       local unique = (coe5.get("newWorldUniqueRandom") or 0) ~= 0
       for slot = 0, MAX_SLOTS - 1 do
-        if coe5.get("slotController", slot) == coe5.controller.ai and coe5.get("slotClass", slot) < 1 then
+        if coe5.get("playerController", slot) == coe5.controller.ai and coe5.get("playerClass", slot) < 1 then
           local pick, candidates, try = pickClass(slot, unique, classes)
           if pick then
-            coe5.set("slotClass", slot, pick.index)
+            coe5.set("playerClass", slot, pick.index)
             log("random_class_rolled slot=%d class=%s candidates=%d try=%d", slot, pick.name, candidates, try)
           else
             log("random_class_left_to_game slot=%d reason=no_checked_class_listed", slot)
@@ -1245,41 +1263,57 @@ local EVENT_COLUMN_RIGHT = 290     -- where the second column starts in a row
 -- [RandomEvents] still loads and saves, so nothing in it is lost.
 local HAS_RANDOM_EVENTS = coe5.setRandomEventsOff ~= nil
 
+-- Note 156b: An enabled mod can switch an event off itself, with a disableevent line, and
+-- coe5.randomEventsOff("mods") gives those events: byMods.drought is the list of the mods that switch
+-- the Drought off, and nil when none does. An older CoE5SE ignores the "mods" and gives its plain list
+-- of names, numbered 1, 2, 3, so no event's name is found in it and nothing is greyed.
+local function eventsOffByMods()
+  return coe5.randomEventsOff and coe5.randomEventsOff("mods") or {}
+end
+
 -- Note 157: The count the row shows and the hover text: what the row does, then the events that are
--- off by their labels, at most NAMES_IN_TOOLTIP of them (Note 150's form).
-local function countEventsOn(off)
+-- off by their labels, at most NAMES_IN_TOOLTIP of them (Note 150's form). An event is off when the
+-- player's set or a mod's line says so.
+local function countEventsOn(off, byMods)
   local on = 0
   for _, e in ipairs(RANDOM_EVENT_LIST) do
-    if not off[e.name] then on = on + 1 end
+    if not off[e.name] and not byMods[e.name] then on = on + 1 end
   end
   return on
 end
 
-local function randomEventsTip()
+local function joinShownNames(names)
+  local text = table.concat(names, ", ", 1, math.min(#names, NAMES_IN_TOOLTIP))
+  if #names > NAMES_IN_TOOLTIP then text = text .. string.format(", and %d more", #names - NAMES_IN_TOOLTIP) end
+  return text
+end
+
+local function randomEventsTip(byMods)
   local labels = {}
   for _, e in ipairs(RANDOM_EVENT_LIST) do
-    if eventsOff[e.name] then labels[#labels + 1] = e.label end
+    if eventsOff[e.name] or byMods[e.name] then labels[#labels + 1] = e.label end
   end
   local tip = "Random events the game can roll."
   if #labels == 0 then return tip end
-  local shown = {table.unpack(labels, 1, math.min(#labels, NAMES_IN_TOOLTIP))}
-  tip = tip .. " Off: " .. table.concat(shown, ", ")
-  if #labels > NAMES_IN_TOOLTIP then tip = tip .. string.format(", and %d more", #labels - NAMES_IN_TOOLTIP) end
-  return tip
+  return tip .. " Off: " .. joinShownNames(labels)
 end
 
 -- Note 158: The checklist screen. As the classes' (Note 151), it works on a copy, `off`, so Cancel
 -- changes nothing and Ok writes the copy back. All 22 events fit on one page: each row has id 0, so
 -- the row itself is no click, and holds two checkbox lines, event k in the left column and event
--- k + 11 in the right, each its own click with its own hover. Every event may be off: the game plays
+-- k + 11 in the right, each its click with its hover. Every event may be off: the game plays
 -- on without any of them.
+--
+-- Note 158b: An event a mod switches off (Note 156b) is drawn unticked with id 0, which makes the
+-- box a greyed one no click changes, and its hover names the mods. The player's own choice for it
+-- stays in the set and the presets, so it counts again once the mod is off.
 local function openRandomEvents()
-  local off = {}
+  local off, byMods = {}, eventsOffByMods()
   for name in pairs(eventsOff) do off[name] = true end
   log("random_events_opened events=%d", #RANDOM_EVENT_LIST)
   while true do
     coe5.ui.screenBegin("Random Events")
-    coe5.ui.screenWidth(EVENT_SCREEN_WIDTH)
+    coe5.ui.setScreenWidth(EVENT_SCREEN_WIDTH)
     coe5.ui.sectionBegin()
     for row = 1, EVENT_ROWS do
       if coe5.ui.rowBegin then coe5.ui.rowBegin(0, EVENT_ROW_WIDTH) end
@@ -1288,14 +1322,15 @@ local function openRandomEvents()
         local e = RANDOM_EVENT_LIST[k]
         if e then
           coe5.ui.columnX(column * EVENT_COLUMN_RIGHT)
-          coe5.ui.checkbox(EVENT_LINE_BASE + k, not off[e.name], e.label)
-          coe5.ui.tooltip(e.tip)
+          local mods = byMods[e.name]
+          coe5.ui.checkbox(mods and 0 or EVENT_LINE_BASE + k, not mods and not off[e.name], e.label)
+          coe5.ui.tooltip(mods and e.tip .. " Off by " .. joinShownNames(mods) or e.tip)
         end
       end
       if coe5.ui.rowEnd then coe5.ui.rowEnd() end
     end
     coe5.ui.sectionEnd()
-    local on = countEventsOn(off)
+    local on = countEventsOn(off, byMods)
     coe5.ui.text(0, string.format("Allowed %d out of %d", on, #RANDOM_EVENT_LIST))
     coe5.ui.text(EVENT_ALL_ON, "<all on>")
     coe5.ui.text(EVENT_ALL_OFF, "<all off>")
@@ -1384,8 +1419,9 @@ if HAS_CLASS_ABILITY or HAS_RANDOM_EVENTS then
       entryRow(RANDOM_CLASSES_ID, k, "Random classes", string.format("%d of %d", countChecked(classes), #classes), randomClassesTip(classes))
     end
     if HAS_RANDOM_EVENTS then
+      local byMods = eventsOffByMods()
       k = k + 1
-      entryRow(RANDOM_EVENTS_ID, k, "Random events", string.format("%d of %d", countEventsOn(eventsOff), #RANDOM_EVENT_LIST), randomEventsTip())
+      entryRow(RANDOM_EVENTS_ID, k, "Random events", string.format("%d of %d", countEventsOn(eventsOff, byMods), #RANDOM_EVENT_LIST), randomEventsTip(byMods))
     end
     return next(style)
   end)

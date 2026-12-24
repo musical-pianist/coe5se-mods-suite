@@ -20,7 +20,7 @@ T.GROUPS = {common = true, rare = true, legendary = true}
 
 T.listedRows = {
   -- Common traits
-  row("common", {{key = "strength", route = "site", site = "UNIT_DAMAGE_BONUS", add = 2, label = "Strength +2", names = "strength"}}),
+  row("common", {{key = "strength", route = "site", site = "UNIT_STRENGTH_BONUS", add = 2, label = "Strength +2", names = "strength"}}),
   row("common", {{key = "armor", route = "site", site = "UNIT_ARMOR", add = 1, label = "Armor +1", names = "armor"}}),
   row("common", {{key = "morale", route = "site", site = "UNIT_MORALE", add = 3, label = "Morale +3", names = "morale"}}),
   row("common", {{key = "mr", route = "site", site = "UNIT_MR", add = 2, label = "Magic Resistance +2", names = "magicResistance"}}),

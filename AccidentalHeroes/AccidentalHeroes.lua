@@ -182,14 +182,14 @@ local KIND_FLAG_BITS = {
 }
 
 local BOOST_FIELDS_AT_SITE = {
-  UNIT_DAMAGE_BONUS = {"damageBoost"},
+  UNIT_STRENGTH_BONUS = {"damageBoost"},
   UNIT_ARMOR = {"armorBoost", "legendArmorBoost"},
   UNIT_MORALE = {"moraleBoost", "legendMoraleBoost"},
   UNIT_MR = {"mrBoost", "legendMrBoost"},
   ATTACK_INIT = {"initBoost"},
 }
 local STAT_SITES = {
-  "UNIT_DAMAGE_BONUS", "UNIT_ARMOR", "UNIT_MORALE", "UNIT_MR", "UNIT_FIRE_RESISTANCE", "UNIT_PATH_BONUS", "ATTACK_INIT",
+  "UNIT_STRENGTH_BONUS", "UNIT_ARMOR", "UNIT_MORALE", "UNIT_MR", "UNIT_FIRE_RESISTANCE", "UNIT_PATH_BONUS", "ATTACK_INIT",
 }
 
 local RESISTANCE_TO = {
@@ -298,8 +298,12 @@ local function statWithHeroBonuses(site, unit, value)
   return value + baseBoost
 end
 
+local unitsSeenAtSite = {}
+
 for _, site in ipairs(STAT_SITES) do
   coe5.afflictionEffect(HERO_AFFLICTION, site, function(unit, value)
+    local seen = unitsSeenAtSite[site]
+    if seen then seen[unit] = true end
     return statWithHeroBonuses(site, unit, value)
   end)
 end
@@ -314,8 +318,8 @@ local function flagsWithTraitsOfRoute(route)
   end
 end
 
-coe5.afflictionEffect(HERO_AFFLICTION, "UNIT_RESISTANCES", flagsWithTraitsOfRoute("flag"))
-coe5.afflictionEffect(HERO_AFFLICTION, "UNIT_FLAGS", flagsWithTraitsOfRoute("move"))
+coe5.afflictionEffect(HERO_AFFLICTION, "UNIT_TRAIT_FLAGS", flagsWithTraitsOfRoute("flag"))
+coe5.afflictionEffect(HERO_AFFLICTION, "UNIT_MOVE_FLAGS", flagsWithTraitsOfRoute("move"))
 
 -- Abilities: Leadership and the ability traits
 local abilityAmountsKept = {}
@@ -364,7 +368,7 @@ end
 local function traitDoublesHitOn(trait, target)
   if trait.route ~= "hit" then return false end
   local slaysOnlyOneKind = trait.slay ~= nil
-  return not slaysOnlyOneKind or hasBit(coe5.get("unitFlags", target), trait.slay)
+  return not slaysOnlyOneKind or hasBit(coe5.get("unitTraitFlags", target), trait.slay)
 end
 
 local function hitIsDoubled(attacker, target, weapon, damageType)
@@ -408,7 +412,7 @@ local function alreadyHasTrait(unit, trait)
     return resistance >= (trait.full and 100 or trait.value)
   end
   if trait.route == "flag" then
-    local flags = coe5.get("unitFlags", unit)
+    local flags = coe5.get("unitTraitFlags", unit)
     if hasBit(flags, trait.bit) or (trait.alsoBit and hasBit(flags, trait.alsoBit)) then return true end
     return trait.alsoAbility ~= nil and (coe5.get("unitAbility", unit, trait.alsoAbility) or 0) > 0
   end
@@ -456,7 +460,7 @@ local function afflictionNameListsOf(unit)
 end
 
 local function kindNameListsOf(unit)
-  local flags = coe5.get("unitFlags", unit)
+  local flags = coe5.get("unitTraitFlags", unit)
   local nameLists = {}
   for _, kind in ipairs(KIND_FLAG_BITS) do
     if hasBit(flags, kind.bit) then nameLists[#nameLists + 1] = kind.nameList end
@@ -652,7 +656,7 @@ local function freeOldAbilitySlots(heroNumber, hero, unit)
   if hero.slotsFreed then return end
   hero.slotsFreed = true
   hero.leadershipBoost = hero.leadershipBoost or SETTINGS.leadership
-  for ability in pairs(abilityAmountsOfHero(heroNumber, hero)) do coe5.unitRemoveTempAbility(unit, ability) end
+  for ability in pairs(abilityAmountsOfHero(heroNumber, hero)) do coe5.removeUnitTempAbility(unit, ability) end
 end
 
 local function renameHero(heroNumber, hero, name)
@@ -705,14 +709,14 @@ local function announceLegend(hero)
 end
 
 local function heroStatsNow(hero, unit)
-  local function withBoosts(site, value)
-    return statWithHeroBonuses(site, unit, value) or value
+  local function withBoostsOnce(site, read)
+    return Rules.readWithBoostsOnce(unitsSeenAtSite, site, unit, read, statWithHeroBonuses)
   end
   return {
     hp = Rules.heroMostHitPoints(hero, coe5.get("unitXp", unit)),
-    armor = withBoosts("UNIT_ARMOR", coe5.get("unitArmor", unit) or 0),
-    morale = withBoosts("UNIT_MORALE", coe5.unitMorale(unit) or 0),
-    mr = withBoosts("UNIT_MR", coe5.unitMagicResistance(unit) or 0),
+    armor = withBoostsOnce("UNIT_ARMOR", function(heroUnit) return coe5.get("unitArmor", heroUnit) end),
+    morale = withBoostsOnce("UNIT_MORALE", coe5.unitMorale),
+    mr = withBoostsOnce("UNIT_MR", coe5.unitMr),
   }
 end
 
@@ -721,14 +725,15 @@ local function makeLegend(saved, heroNumber, hero, unit, turn)
   local trait = Rules.rollTrait(Traits.rows, function(candidateTrait)
     return heroMayTakeLegendTrait(hero, unit, monster, candidateTrait)
   end, math.random, Rules.LEGEND_TIERS)
-  local boost = Rules.legendBoost(heroStatsNow(hero, unit), math.random)
+  local stats = heroStatsNow(hero, unit)
+  local boost = Rules.legendBoost(stats, math.random)
   hero.legendTurn, hero.legendDate, hero.legendAnnounced = turn, coe5.get("date"), false
   hero.legendTrait, hero.legendTraitLabel = trait and trait.key, trait and trait.label
   hero.legendHpBoost, hero.legendArmorBoost, hero.legendMoraleBoost, hero.legendMrBoost = boost.hp, boost.armor, boost.morale, boost.mr
   if boost.hp > 0 then coe5.set("unitHp", unit, coe5.get("unitHp", unit) + boost.hp) end
   saved.legendsMade = (saved.legendsMade or 0) + 1
-  coe5.log(string.format("heroes_legend hero=%d owner=%d unit=%d trait=%s xp=%d turn=%d hp=%d armor=%d morale=%d mr=%d", heroNumber, hero.owner,
-    unit, tostring(hero.legendTrait), hero.xp or 0, turn, boost.hp, boost.armor, boost.morale, boost.mr))
+  coe5.log(string.format("heroes_legend hero=%d owner=%d unit=%d trait=%s xp=%d turn=%d hp=%d armor=%d morale=%d mr=%d moraleNow=%d armorNow=%d mrNow=%d", heroNumber,
+    hero.owner, unit, tostring(hero.legendTrait), hero.xp or 0, turn, boost.hp, boost.armor, boost.morale, boost.mr, stats.morale, stats.armor, stats.mr))
 end
 
 local function proclaimLegend(heroNumber, hero)
